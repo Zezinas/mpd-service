@@ -40,7 +40,7 @@ func (m *Manager) Login(clientID, password string) (Endpoint, error) {
 	tcpPort, streamPort := m.freePorts()
 	ep, err := m.runtime.Start(WorkerSpec{
 		ClientID: clientID, TCPPort: tcpPort, StreamPort: streamPort,
-		LibraryPath: m.libraryPath, StateDir: "state/" + clientID,
+		LibraryPath: m.libraryPath, StateDir: "data/" + clientID,
 	})
 	if err != nil {
 		return Endpoint{}, err // rollback: nothing recorded in active, ports stay free

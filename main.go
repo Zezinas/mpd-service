@@ -50,7 +50,16 @@ func main() {
 		log.Fatalf("load clients: %v", err)
 	}
 
-	manager := NewManager(clients, &FakeRuntime{}, envOr("LIBRARY_PATH", "/music"), maxWorkers)
+	var rt WorkerRuntime
+	switch envOr("RUNTIME", "fake") {
+	case "docker":
+		rt = &DockerRuntime{Image: envOr("WORKER_IMAGE", "mpd-worker:latest")}
+	case "fake":
+		rt = &FakeRuntime{}
+	default:
+		log.Fatalf("unknown RUNTIME %q (want fake|docker)", envOr("RUNTIME", ""))
+	}
+	manager := NewManager(clients, rt, envOr("LIBRARY_PATH", "/music"), maxWorkers)
 
 	mux := http.NewServeMux()
 	registerAPI(mux, manager)
