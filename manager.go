@@ -1,6 +1,10 @@
 package main
 
-import "errors"
+import (
+	"errors"
+	"sort"
+	"sync"
+)
 
 var (
 	ErrBadCredentials = errors.New("invalid credentials")
@@ -8,6 +12,7 @@ var (
 )
 
 type Manager struct {
+	mu          sync.Mutex
 	clients     map[string]string // clientID -> password
 	runtime     WorkerRuntime
 	libraryPath string
@@ -20,6 +25,9 @@ func NewManager(clients map[string]string, rt WorkerRuntime, libraryPath string,
 }
 
 func (m *Manager) Login(clientID, password string) (Endpoint, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if pw, ok := m.clients[clientID]; !ok || pw != password {
 		return Endpoint{}, ErrBadCredentials
 	}
@@ -42,6 +50,9 @@ func (m *Manager) Login(clientID, password string) (Endpoint, error) {
 }
 
 func (m *Manager) Logout(clientID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if ep, ok := m.active[clientID]; ok {
 		_ = m.runtime.Stop(ep.ID)
 		delete(m.active, clientID)
@@ -61,4 +72,20 @@ func (m *Manager) freePorts() (int, int) {
 			return tcp, stream
 		}
 	}
+}
+
+type ActiveWorker struct {
+	ClientID string
+	Endpoint Endpoint
+}
+
+func (m *Manager) ActiveWorkers() []ActiveWorker {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]ActiveWorker, 0, len(m.active))
+	for id, ep := range m.active {
+		out = append(out, ActiveWorker{ClientID: id, Endpoint: ep})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ClientID < out[j].ClientID })
+	return out
 }
