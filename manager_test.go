@@ -79,3 +79,27 @@ func TestLoginBadCredentials(t *testing.T) {
 		t.Fatalf("expected 0 workers started, got %d", len(fake.Started))
 	}
 }
+
+func TestLoginStartFailureRollsBack(t *testing.T) {
+	m, fake := newTestManager()
+	fake.FailNext = true
+
+	if _, err := m.Login("jonas", "pass1"); err == nil {
+		t.Fatal("expected start error, got nil")
+	}
+	if len(fake.Started) != 0 {
+		t.Fatalf("expected 0 workers after failure, got %d", len(fake.Started))
+	}
+
+	// Slot and ports were freed: immediate retry succeeds on 6601/8001
+	ep, err := m.Login("jonas", "pass1")
+	if err != nil {
+		t.Fatalf("retry after failure: %v", err)
+	}
+	if ep.TCPPort != 6601 || ep.StreamPort != 8001 {
+		t.Fatalf("expected ports 6601/8001 after rollback, got %d/%d", ep.TCPPort, ep.StreamPort)
+	}
+	if len(fake.Started) != 1 {
+		t.Fatalf("expected 1 worker after retry, got %d", len(fake.Started))
+	}
+}
