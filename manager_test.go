@@ -135,3 +135,43 @@ func TestLogoutFreesSlotAndPort(t *testing.T) {
 		t.Fatalf("expected 6 starts total, got %d", len(fake.Started))
 	}
 }
+
+func TestClientIsolation(t *testing.T) {
+	fake := &FakeRuntime{}
+	m := NewManager(map[string]string{
+		"jonas": "pass1",
+		"ona":   "pass2",
+	}, fake, "/music", 5)
+
+	jonasEP, err := m.Login("jonas", "pass1")
+	if err != nil {
+		t.Fatalf("jonas login: %v", err)
+	}
+	onaEP, err := m.Login("ona", "pass2")
+	if err != nil {
+		t.Fatalf("ona login: %v", err)
+	}
+	if jonasEP == onaEP {
+		t.Fatal("jonas and ona got the same endpoint")
+	}
+
+	m.Logout("jonas")
+	if len(fake.Stopped) != 1 || fake.Stopped[0] != jonasEP.ID {
+		t.Fatalf("expected only jonas stopped (%q), got %v", jonasEP.ID, fake.Stopped)
+	}
+
+	// Ona unaffected: re-login returns her same endpoint, starts nothing new
+	startedBefore := len(fake.Started)
+	onaAgain, err := m.Login("ona", "pass2")
+	if err != nil {
+		t.Fatalf("ona re-login: %v", err)
+	}
+	if onaAgain != onaEP || len(fake.Started) != startedBefore {
+		t.Fatalf("ona affected by jonas logout: ep=%v started=%d", onaAgain, len(fake.Started))
+	}
+
+	workers := m.ActiveWorkers()
+	if len(workers) != 1 || workers[0].ClientID != "ona" {
+		t.Fatalf("expected only ona active, got %v", workers)
+	}
+}
