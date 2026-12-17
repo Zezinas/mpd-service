@@ -103,3 +103,35 @@ func TestLoginStartFailureRollsBack(t *testing.T) {
 		t.Fatalf("expected 1 worker after retry, got %d", len(fake.Started))
 	}
 }
+
+func TestLogoutFreesSlotAndPort(t *testing.T) {
+	fake := &FakeRuntime{}
+	clients := map[string]string{
+		"c1": "pass", "c2": "pass", "c3": "pass",
+		"c4": "pass", "c5": "pass", "c6": "pass",
+	}
+	m := NewManager(clients, fake, "/music", 5)
+
+	for _, id := range []string{"c1", "c2", "c3", "c4", "c5"} {
+		if _, err := m.Login(id, "pass"); err != nil {
+			t.Fatalf("%s: unexpected error: %v", id, err)
+		}
+	}
+
+	m.Logout("c1")
+	if len(fake.Stopped) != 1 || fake.Stopped[0] != "worker-c1" {
+		t.Fatalf("expected Stopped=[worker-c1], got %v", fake.Stopped)
+	}
+
+	// c6 was rejected before (quota full), now takes c1's freed slot/port
+	ep, err := m.Login("c6", "pass")
+	if err != nil {
+		t.Fatalf("c6 after logout: %v", err)
+	}
+	if ep.TCPPort != 6601 || ep.StreamPort != 8001 {
+		t.Fatalf("expected reused ports 6601/8001, got %d/%d", ep.TCPPort, ep.StreamPort)
+	}
+	if len(fake.Started) != 6 {
+		t.Fatalf("expected 6 starts total, got %d", len(fake.Started))
+	}
+}
