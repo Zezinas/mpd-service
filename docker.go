@@ -83,7 +83,13 @@ func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 }
 
 func (r *DockerRuntime) Stop(id string) error {
-	out, err := exec.Command("docker", "rm", "-f", id).CombinedOutput()
+	// Graceful stop first: SIGTERM lets MPD save state (queue, position)
+	// to /state before exiting. Plain rm afterwards.
+	out, err := exec.Command("docker", "stop", "-t", "5", id).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("docker stop %s: %w: %s", id, err, out)
+	}
+	out, err = exec.Command("docker", "rm", id).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("docker rm %s: %w: %s", id, err, out)
 	}
@@ -161,7 +167,11 @@ func (r *DockerRuntime) CleanupOrphans() error {
 	if len(ids) == 0 {
 		return nil
 	}
-	out, err = exec.Command("docker", append([]string{"rm", "-f"}, ids...)...).CombinedOutput()
+	out, err = exec.Command("docker", append([]string{"stop", "-t", "5"}, ids...)...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("docker stop orphans: %w: %s", err, out)
+	}
+	out, err = exec.Command("docker", append([]string{"rm"}, ids...)...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("docker rm orphans: %w: %s", err, out)
 	}
