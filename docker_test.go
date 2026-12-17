@@ -15,3 +15,16 @@ func TestPasswordFragment(t *testing.T) {
 		t.Error("ona fragment leaks jonas password")
 	}
 }
+
+func TestMountSourcesHostPaths(t *testing.T) {
+	r := &DockerRuntime{HostLibraryPath: "/host/music", HostDataDir: "/host/data"}
+	lib, state, conf := r.mountSources(WorkerSpec{ClientID: "jonas"}, "/app/music", "/app/data/jonas")
+	if lib != "/host/music" || state != "/host/data/jonas" || conf != "/host/data/jonas/mpd-password.conf" {
+		t.Fatalf("got lib=%q state=%q conf=%q", lib, state, conf)
+	}
+	plain := &DockerRuntime{}
+	lib, state, conf = plain.mountSources(WorkerSpec{ClientID: "ona"}, "/app/music", "/app/data/ona")
+	if lib != "/app/music" || state != "/app/data/ona" || conf != "/app/data/ona/mpd-password.conf" {
+		t.Fatalf("defaults: lib=%q state=%q conf=%q", lib, state, conf)
+	}
+}

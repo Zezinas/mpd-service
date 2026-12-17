@@ -11,7 +11,32 @@ import (
 	"time"
 )
 
-type DockerRuntime struct{ Image string }
+type DockerRuntime struct {
+	Image           string
+	HostLibraryPath string // absolute host path for sibling mounts; empty = use Abs(spec.LibraryPath)
+	HostDataDir     string // absolute host data dir; empty = use Abs(spec.StateDir)
+	DialHost        string // host to dial published ports; empty = 127.0.0.1
+}
+
+func (r *DockerRuntime) mountSources(spec WorkerSpec, libAbs, stateAbs string) (string, string, string) {
+	lib := libAbs
+	if r.HostLibraryPath != "" {
+		lib = r.HostLibraryPath
+	}
+	state := stateAbs
+	if r.HostDataDir != "" {
+		state = filepath.Join(r.HostDataDir, spec.ClientID)
+	}
+	return lib, state, filepath.Join(state, "mpd-password.conf")
+}
+
+func (r *DockerRuntime) dialAddr(tcpPort int) string {
+	host := r.DialHost
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return fmt.Sprintf("%s:%d", host, tcpPort)
+}
 
 func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 	name := "mpd-" + spec.ClientID
@@ -30,26 +55,27 @@ func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 	if err := os.WriteFile(confPath, []byte(passwordFragment(spec)), 0o600); err != nil {
 		return Endpoint{}, err
 	}
+	libSource, stateSource, confSource := r.mountSources(spec, libAbs, stateAbs)
 	args := []string{
 		"run", "-d", "--name", name,
 		"--label", "mpd-service=true",
 		"--label", "client=" + spec.ClientID,
 		"-p", fmt.Sprintf("%d:6600", spec.TCPPort),
 		"-p", fmt.Sprintf("%d:8000", spec.StreamPort),
-		"-v", libAbs + ":/music:ro",
-		"-v", stateAbs + ":/state",
-		"-v", confPath + ":/etc/mpd-password.conf:ro",
+		"-v", libSource + ":/music:ro",
+		"-v", stateSource + ":/state",
+		"-v", confSource + ":/etc/mpd-password.conf:ro",
 		r.Image,
 	}
 	out, err := exec.Command("docker", args...).CombinedOutput()
 	if err != nil {
 		return Endpoint{}, fmt.Errorf("docker run %s: %w: %s", name, err, out)
 	}
-	if err := waitMPD(spec.TCPPort); err != nil {
+	if err := waitMPD(r.dialAddr(spec.TCPPort)); err != nil {
 		_ = r.Stop(name)
 		return Endpoint{}, fmt.Errorf("mpd %s not ready: %w", name, err)
 	}
-	if err := sendUpdate(spec.TCPPort, spec.Password); err != nil {
+	if err := sendUpdate(r.dialAddr(spec.TCPPort), spec.Password); err != nil {
 		_ = r.Stop(name)
 		return Endpoint{}, fmt.Errorf("mpd %s update failed: %w", name, err)
 	}
@@ -64,8 +90,7 @@ func (r *DockerRuntime) Stop(id string) error {
 	return nil
 }
 
-func waitMPD(tcpPort int) error {
-	addr := fmt.Sprintf("127.0.0.1:%d", tcpPort)
+func waitMPD(addr string) error {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
@@ -82,8 +107,7 @@ func waitMPD(tcpPort int) error {
 	return fmt.Errorf("timeout waiting for %s", addr)
 }
 
-func sendUpdate(tcpPort int, password string) error {
-	addr := fmt.Sprintf("127.0.0.1:%d", tcpPort)
+func sendUpdate(addr string, password string) error {
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
 	if err != nil {
 		return err

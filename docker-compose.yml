@@ -1,0 +1,28 @@
+services:
+  manager:
+    build: .
+    image: mpd-service:latest
+    container_name: mpd-service
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      RUNTIME: docker
+      WORKER_IMAGE: mpd-worker:latest
+      DB_PATH: /app/data/clients.db
+      LIBRARY_PATH: /music
+      HOST_LIBRARY_PATH: ${HOST_LIBRARY_PATH:?set HOST_LIBRARY_PATH to your music folder}
+      HOST_DATA_DIR: ${HOST_DATA_DIR:?set HOST_DATA_DIR to your data folder}
+      WORKER_DIAL_HOST: host.docker.internal
+    volumes:
+      - ./data:/app/data
+      - ${HOST_LIBRARY_PATH}:/music:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  worker:
+    build: ./worker
+    image: mpd-worker:latest
+    profiles: ["build-only"]

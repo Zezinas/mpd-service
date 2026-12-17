@@ -33,10 +33,20 @@ func main() {
 		log.Fatalf("seed clients: %v", err)
 	}
 
+	libraryPath := envOr("LIBRARY_PATH", "/music")
+
 	var rt WorkerRuntime
 	switch envOr("RUNTIME", "fake") {
 	case "docker":
-		dockerRT := &DockerRuntime{Image: envOr("WORKER_IMAGE", "mpd-worker:latest")}
+		if info, err := os.Stat(libraryPath); err != nil || !info.IsDir() {
+			log.Fatalf("LIBRARY_PATH %q must be an existing directory", libraryPath)
+		}
+		dockerRT := &DockerRuntime{
+			Image:           envOr("WORKER_IMAGE", "mpd-worker:latest"),
+			HostLibraryPath: envOr("HOST_LIBRARY_PATH", ""),
+			HostDataDir:     envOr("HOST_DATA_DIR", ""),
+			DialHost:        envOr("WORKER_DIAL_HOST", "127.0.0.1"),
+		}
 		if err := dockerRT.CleanupOrphans(); err != nil {
 			log.Fatalf("cleanup orphan workers: %v", err)
 		}
@@ -46,7 +56,7 @@ func main() {
 	default:
 		log.Fatalf("unknown RUNTIME %q (want fake|docker)", envOr("RUNTIME", ""))
 	}
-	manager := NewManager(store, rt, envOr("LIBRARY_PATH", "/music"), maxWorkers)
+	manager := NewManager(store, rt, libraryPath, maxWorkers)
 
 	mux := http.NewServeMux()
 	registerAPI(mux, manager)

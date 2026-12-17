@@ -1,0 +1,8 @@
+.git
+_docs
+_backup
+library
+data
+clients.db
+mpd-service
+.env
