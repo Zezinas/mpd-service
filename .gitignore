@@ -2,3 +2,5 @@ _docs/
 _backup/
 .DS_Store
 mpd-service
+data/*
+library/*
