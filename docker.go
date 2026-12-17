@@ -42,6 +42,10 @@ func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 		_ = r.Stop(name)
 		return Endpoint{}, fmt.Errorf("mpd %s not ready: %w", name, err)
 	}
+	if err := sendUpdate(spec.TCPPort); err != nil {
+		_ = r.Stop(name)
+		return Endpoint{}, fmt.Errorf("mpd %s update failed: %w", name, err)
+	}
 	return Endpoint{ID: name, TCPPort: spec.TCPPort, StreamPort: spec.StreamPort}, nil
 }
 
@@ -69,4 +73,31 @@ func waitMPD(tcpPort int) error {
 		time.Sleep(300 * time.Millisecond)
 	}
 	return fmt.Errorf("timeout waiting for %s", addr)
+}
+
+func sendUpdate(tcpPort int) error {
+	addr := fmt.Sprintf("127.0.0.1:%d", tcpPort)
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+
+	reader := bufio.NewReader(conn)
+	if _, err := reader.ReadString('\n'); err != nil { // consume "OK MPD ..." greeting
+		return err
+	}
+	if _, err := conn.Write([]byte("update\n")); err != nil {
+		return err
+	}
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if strings.Contains(line, "OK") { // skip "updating_db: N" line
+			return nil
+		}
+	}
 }
