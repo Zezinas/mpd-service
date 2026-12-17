@@ -44,3 +44,38 @@ func TestLoginTwiceReturnsSameWorker(t *testing.T) {
 		t.Fatalf("expected 1 worker started, got %d", len(fake.Started))
 	}
 }
+
+func TestLoginQuotaExceeded(t *testing.T) {
+	fake := &FakeRuntime{}
+	clients := map[string]string{
+		"c1": "pass", "c2": "pass", "c3": "pass",
+		"c4": "pass", "c5": "pass", "c6": "pass",
+	}
+	m := NewManager(clients, fake, "/music", 5)
+
+	for _, id := range []string{"c1", "c2", "c3", "c4", "c5"} {
+		if _, err := m.Login(id, "pass"); err != nil {
+			t.Fatalf("%s: unexpected error: %v", id, err)
+		}
+	}
+	if _, err := m.Login("c6", "pass"); err != ErrQuotaExceeded {
+		t.Fatalf("expected ErrQuotaExceeded, got %v", err)
+	}
+	if len(fake.Started) != 5 {
+		t.Fatalf("expected 5 workers started, got %d", len(fake.Started))
+	}
+}
+
+func TestLoginBadCredentials(t *testing.T) {
+	m, fake := newTestManager()
+
+	if _, err := m.Login("jonas", "wrong"); err != ErrBadCredentials {
+		t.Fatalf("wrong password: expected ErrBadCredentials, got %v", err)
+	}
+	if _, err := m.Login("nobody", "pass1"); err != ErrBadCredentials {
+		t.Fatalf("unknown client: expected ErrBadCredentials, got %v", err)
+	}
+	if len(fake.Started) != 0 {
+		t.Fatalf("expected 0 workers started, got %d", len(fake.Started))
+	}
+}
