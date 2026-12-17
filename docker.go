@@ -26,6 +26,10 @@ func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 	if err := os.MkdirAll(filepath.Join(stateAbs, "playlists"), 0o755); err != nil {
 		return Endpoint{}, err
 	}
+	confPath := filepath.Join(stateAbs, "mpd-password.conf")
+	if err := os.WriteFile(confPath, []byte(passwordFragment(spec)), 0o600); err != nil {
+		return Endpoint{}, err
+	}
 	args := []string{
 		"run", "-d", "--name", name,
 		"--label", "mpd-service=true",
@@ -34,6 +38,7 @@ func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 		"-p", fmt.Sprintf("%d:8000", spec.StreamPort),
 		"-v", libAbs + ":/music:ro",
 		"-v", stateAbs + ":/state",
+		"-v", confPath + ":/etc/mpd-password.conf:ro",
 		r.Image,
 	}
 	out, err := exec.Command("docker", args...).CombinedOutput()
@@ -44,7 +49,7 @@ func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 		_ = r.Stop(name)
 		return Endpoint{}, fmt.Errorf("mpd %s not ready: %w", name, err)
 	}
-	if err := sendUpdate(spec.TCPPort); err != nil {
+	if err := sendUpdate(spec.TCPPort, spec.Password); err != nil {
 		_ = r.Stop(name)
 		return Endpoint{}, fmt.Errorf("mpd %s update failed: %w", name, err)
 	}
@@ -77,7 +82,7 @@ func waitMPD(tcpPort int) error {
 	return fmt.Errorf("timeout waiting for %s", addr)
 }
 
-func sendUpdate(tcpPort int) error {
+func sendUpdate(tcpPort int, password string) error {
 	addr := fmt.Sprintf("127.0.0.1:%d", tcpPort)
 	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
 	if err != nil {
@@ -90,18 +95,37 @@ func sendUpdate(tcpPort int) error {
 	if _, err := reader.ReadString('\n'); err != nil { // consume "OK MPD ..." greeting
 		return err
 	}
+	if password != "" {
+		if _, err := fmt.Fprintf(conn, "password %q\n", password); err != nil {
+			return err
+		}
+		if err := readUntilOK(reader); err != nil {
+			return err
+		}
+	}
 	if _, err := conn.Write([]byte("update\n")); err != nil {
 		return err
 	}
+	return readUntilOK(reader) // skips "updating_db: N" line
+}
+
+func readUntilOK(r *bufio.Reader) error {
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := r.ReadString('\n')
 		if err != nil {
 			return err
 		}
-		if strings.Contains(line, "OK") { // skip "updating_db: N" line
+		if strings.HasPrefix(line, "ACK") {
+			return fmt.Errorf("mpd: %s", strings.TrimSpace(line))
+		}
+		if strings.Contains(line, "OK") {
 			return nil
 		}
 	}
+}
+
+func passwordFragment(spec WorkerSpec) string {
+	return fmt.Sprintf("password %q\n", spec.Password+"@read,add,control,admin")
 }
 
 func (r *DockerRuntime) CleanupOrphans() error {

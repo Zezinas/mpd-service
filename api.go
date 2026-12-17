@@ -27,11 +27,12 @@ type logoutRequest struct {
 }
 
 type loginResponse struct {
-	ClientID  string `json:"clientId"`
-	WorkerID  string `json:"workerId"`
-	TCPPort   int    `json:"tcpPort"`
-	StreamURL string `json:"streamUrl"`
-	Status    string `json:"status"`
+	ClientID    string `json:"clientId"`
+	WorkerID    string `json:"workerId"`
+	TCPPort     int    `json:"tcpPort"`
+	StreamURL   string `json:"streamUrl"`
+	MPDPassword string `json:"mpdPassword"`
+	Status      string `json:"status"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -69,7 +70,8 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, loginResponse{
 		ClientID: req.ClientID, WorkerID: ep.ID,
 		TCPPort: ep.TCPPort, StreamURL: fmt.Sprintf("http://%s:%d/", host, ep.StreamPort),
-		Status: "running",
+		MPDPassword: req.Password,
+		Status:      "running",
 	})
 }
 
