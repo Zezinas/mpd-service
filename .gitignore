@@ -4,3 +4,4 @@ _backup/
 mpd-service
 data/*
 library/*
+clients.db

@@ -8,6 +8,7 @@ type WorkerSpec struct {
 	StreamPort  int
 	LibraryPath string // mounted read-only
 	StateDir    string // per-client, isolated
+	Password    string // for per-client mpd.conf
 }
 
 type Endpoint struct {

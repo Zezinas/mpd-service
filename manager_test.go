@@ -4,7 +4,7 @@ import "testing"
 
 func newTestManager() (*Manager, *FakeRuntime) {
 	fake := &FakeRuntime{}
-	m := NewManager(map[string]string{"jonas": "pass1"}, fake, "/music", 5)
+	m := NewManager(NewInMemoryStore(map[string]string{"jonas": "pass1"}), fake, "/music", 5)
 	return m, fake
 }
 
@@ -51,7 +51,7 @@ func TestLoginQuotaExceeded(t *testing.T) {
 		"c1": "pass", "c2": "pass", "c3": "pass",
 		"c4": "pass", "c5": "pass", "c6": "pass",
 	}
-	m := NewManager(clients, fake, "/music", 5)
+	m := NewManager(NewInMemoryStore(clients), fake, "/music", 5)
 
 	for _, id := range []string{"c1", "c2", "c3", "c4", "c5"} {
 		if _, err := m.Login(id, "pass"); err != nil {
@@ -110,7 +110,7 @@ func TestLogoutFreesSlotAndPort(t *testing.T) {
 		"c1": "pass", "c2": "pass", "c3": "pass",
 		"c4": "pass", "c5": "pass", "c6": "pass",
 	}
-	m := NewManager(clients, fake, "/music", 5)
+	m := NewManager(NewInMemoryStore(clients), fake, "/music", 5)
 
 	for _, id := range []string{"c1", "c2", "c3", "c4", "c5"} {
 		if _, err := m.Login(id, "pass"); err != nil {
@@ -138,10 +138,10 @@ func TestLogoutFreesSlotAndPort(t *testing.T) {
 
 func TestClientIsolation(t *testing.T) {
 	fake := &FakeRuntime{}
-	m := NewManager(map[string]string{
+	m := NewManager(NewInMemoryStore(map[string]string{
 		"jonas": "pass1",
 		"ona":   "pass2",
-	}, fake, "/music", 5)
+	}), fake, "/music", 5)
 
 	jonasEP, err := m.Login("jonas", "pass1")
 	if err != nil {
@@ -178,7 +178,7 @@ func TestClientIsolation(t *testing.T) {
 
 func TestShutdownStopsAllWorkers(t *testing.T) {
 	fake := &FakeRuntime{}
-	m := NewManager(map[string]string{"jonas": "pass1", "ona": "pass2"}, fake, "/music", 5)
+	m := NewManager(NewInMemoryStore(map[string]string{"jonas": "pass1", "ona": "pass2"}), fake, "/music", 5)
 	if _, err := m.Login("jonas", "pass1"); err != nil {
 		t.Fatal(err)
 	}

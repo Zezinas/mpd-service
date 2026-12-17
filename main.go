@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -14,11 +12,6 @@ import (
 	"time"
 )
 
-type clientFile struct {
-	ID       string `json:"id"`
-	Password string `json:"password"`
-}
-
 func envOr(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -26,33 +19,18 @@ func envOr(key, def string) string {
 	return def
 }
 
-func loadClients(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var list []clientFile
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, err
-	}
-	if len(list) == 0 {
-		return nil, fmt.Errorf("no clients in %s", path)
-	}
-	clients := make(map[string]string, len(list))
-	for _, c := range list {
-		clients[c.ID] = c.Password
-	}
-	return clients, nil
-}
-
 func main() {
 	maxWorkers, err := strconv.Atoi(envOr("MAX_WORKERS", "5"))
 	if err != nil {
 		log.Fatalf("MAX_WORKERS: %v", err)
 	}
-	clients, err := loadClients(envOr("CLIENTS_FILE", "clients.json"))
+	store, err := OpenSQLiteStore(envOr("DB_PATH", "clients.db"))
 	if err != nil {
-		log.Fatalf("load clients: %v", err)
+		log.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if err := SeedDemoClients(store); err != nil {
+		log.Fatalf("seed clients: %v", err)
 	}
 
 	var rt WorkerRuntime
@@ -68,7 +46,7 @@ func main() {
 	default:
 		log.Fatalf("unknown RUNTIME %q (want fake|docker)", envOr("RUNTIME", ""))
 	}
-	manager := NewManager(clients, rt, envOr("LIBRARY_PATH", "/music"), maxWorkers)
+	manager := NewManager(store, rt, envOr("LIBRARY_PATH", "/music"), maxWorkers)
 
 	mux := http.NewServeMux()
 	registerAPI(mux, manager)

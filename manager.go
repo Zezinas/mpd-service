@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 	"sync"
 )
@@ -13,22 +14,26 @@ var (
 
 type Manager struct {
 	mu          sync.Mutex
-	clients     map[string]string // clientID -> password
+	store       ClientStore
 	runtime     WorkerRuntime
 	libraryPath string
 	maxWorkers  int
 	active      map[string]Endpoint // clientID -> endpoint
 }
 
-func NewManager(clients map[string]string, rt WorkerRuntime, libraryPath string, maxWorkers int) *Manager {
-	return &Manager{clients: clients, runtime: rt, libraryPath: libraryPath, maxWorkers: maxWorkers, active: map[string]Endpoint{}}
+func NewManager(store ClientStore, rt WorkerRuntime, libraryPath string, maxWorkers int) *Manager {
+	return &Manager{store: store, runtime: rt, libraryPath: libraryPath, maxWorkers: maxWorkers, active: map[string]Endpoint{}}
 }
 
 func (m *Manager) Login(clientID, password string) (Endpoint, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if pw, ok := m.clients[clientID]; !ok || pw != password {
+	client, ok, err := m.store.GetByUsername(clientID)
+	if err != nil {
+		return Endpoint{}, fmt.Errorf("lookup client: %w", err)
+	}
+	if !ok || !CheckPassword(client.PasswordHash, password) {
 		return Endpoint{}, ErrBadCredentials
 	}
 	if ep, ok := m.active[clientID]; ok {
@@ -40,7 +45,7 @@ func (m *Manager) Login(clientID, password string) (Endpoint, error) {
 	tcpPort, streamPort := m.freePorts()
 	ep, err := m.runtime.Start(WorkerSpec{
 		ClientID: clientID, TCPPort: tcpPort, StreamPort: streamPort,
-		LibraryPath: m.libraryPath, StateDir: "data/" + clientID,
+		LibraryPath: m.libraryPath, StateDir: "data/" + clientID, Password: password,
 	})
 	if err != nil {
 		return Endpoint{}, err // rollback: nothing recorded in active, ports stay free
