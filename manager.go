@@ -82,6 +82,7 @@ type ActiveWorker struct {
 func (m *Manager) ActiveWorkers() []ActiveWorker {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	out := make([]ActiveWorker, 0, len(m.active))
 	for id, ep := range m.active {
 		out = append(out, ActiveWorker{ClientID: id, Endpoint: ep})
