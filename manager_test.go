@@ -175,3 +175,23 @@ func TestClientIsolation(t *testing.T) {
 		t.Fatalf("expected only ona active, got %v", workers)
 	}
 }
+
+func TestShutdownStopsAllWorkers(t *testing.T) {
+	fake := &FakeRuntime{}
+	m := NewManager(map[string]string{"jonas": "pass1", "ona": "pass2"}, fake, "/music", 5)
+	if _, err := m.Login("jonas", "pass1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Login("ona", "pass2"); err != nil {
+		t.Fatal(err)
+	}
+
+	m.Shutdown()
+
+	if len(fake.Stopped) != 2 {
+		t.Fatalf("expected 2 workers stopped, got %v", fake.Stopped)
+	}
+	if len(m.ActiveWorkers()) != 0 {
+		t.Fatalf("expected no active workers, got %v", m.ActiveWorkers())
+	}
+}

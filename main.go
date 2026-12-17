@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
+	"time"
 )
 
 type clientFile struct {
@@ -53,7 +58,11 @@ func main() {
 	var rt WorkerRuntime
 	switch envOr("RUNTIME", "fake") {
 	case "docker":
-		rt = &DockerRuntime{Image: envOr("WORKER_IMAGE", "mpd-worker:latest")}
+		dockerRT := &DockerRuntime{Image: envOr("WORKER_IMAGE", "mpd-worker:latest")}
+		if err := dockerRT.CleanupOrphans(); err != nil {
+			log.Fatalf("cleanup orphan workers: %v", err)
+		}
+		rt = dockerRT
 	case "fake":
 		rt = &FakeRuntime{}
 	default:
@@ -65,6 +74,28 @@ func main() {
 	registerAPI(mux, manager)
 
 	addr := ":" + envOr("PORT", "8080")
-	log.Printf("listening on %s (maxWorkers=%d, library=%s, clients=%d)", addr, maxWorkers, envOr("LIBRARY_PATH", "/music"), len(clients))
-	log.Fatal(http.ListenAndServe(addr, mux))
+
+	srv := &http.Server{Addr: addr, Handler: mux}
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server: %v", err)
+		}
+	case sig := <-sigCh:
+		log.Printf("received %s, shutting down...", sig)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("server shutdown: %v", err)
+		}
+		manager.Shutdown()
+		log.Printf("workers stopped")
+	}
 }

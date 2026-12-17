@@ -28,6 +28,8 @@ func (r *DockerRuntime) Start(spec WorkerSpec) (Endpoint, error) {
 	}
 	args := []string{
 		"run", "-d", "--name", name,
+		"--label", "mpd-service=true",
+		"--label", "client=" + spec.ClientID,
 		"-p", fmt.Sprintf("%d:6600", spec.TCPPort),
 		"-p", fmt.Sprintf("%d:8000", spec.StreamPort),
 		"-v", libAbs + ":/music:ro",
@@ -100,4 +102,20 @@ func sendUpdate(tcpPort int) error {
 			return nil
 		}
 	}
+}
+
+func (r *DockerRuntime) CleanupOrphans() error {
+	out, err := exec.Command("docker", "ps", "-aq", "--filter", "label=mpd-service=true").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("docker ps: %w: %s", err, out)
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil
+	}
+	out, err = exec.Command("docker", append([]string{"rm", "-f"}, ids...)...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("docker rm orphans: %w: %s", err, out)
+	}
+	return nil
 }

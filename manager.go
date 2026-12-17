@@ -90,3 +90,17 @@ func (m *Manager) ActiveWorkers() []ActiveWorker {
 	sort.Slice(out, func(i, j int) bool { return out[i].ClientID < out[j].ClientID })
 	return out
 }
+
+func (m *Manager) Shutdown() {
+	m.mu.Lock()
+	workers := make([]ActiveWorker, 0, len(m.active))
+	for id, ep := range m.active {
+		workers = append(workers, ActiveWorker{ClientID: id, Endpoint: ep})
+	}
+	m.active = map[string]Endpoint{}
+	m.mu.Unlock()
+
+	for _, aw := range workers {
+		_ = m.runtime.Stop(aw.Endpoint.ID)
+	}
+}
