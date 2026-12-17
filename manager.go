@@ -1,0 +1,64 @@
+package main
+
+import "errors"
+
+var (
+	ErrBadCredentials = errors.New("invalid credentials")
+	ErrQuotaExceeded  = errors.New("no free worker slots")
+)
+
+type Manager struct {
+	clients     map[string]string // clientID -> password
+	runtime     WorkerRuntime
+	libraryPath string
+	maxWorkers  int
+	active      map[string]Endpoint // clientID -> endpoint
+}
+
+func NewManager(clients map[string]string, rt WorkerRuntime, libraryPath string, maxWorkers int) *Manager {
+	return &Manager{clients: clients, runtime: rt, libraryPath: libraryPath, maxWorkers: maxWorkers, active: map[string]Endpoint{}}
+}
+
+func (m *Manager) Login(clientID, password string) (Endpoint, error) {
+	if pw, ok := m.clients[clientID]; !ok || pw != password {
+		return Endpoint{}, ErrBadCredentials
+	}
+	if ep, ok := m.active[clientID]; ok {
+		return ep, nil
+	}
+	if len(m.active) >= m.maxWorkers {
+		return Endpoint{}, ErrQuotaExceeded
+	}
+	tcpPort, streamPort := m.freePorts()
+	ep, err := m.runtime.Start(WorkerSpec{
+		ClientID: clientID, TCPPort: tcpPort, StreamPort: streamPort,
+		LibraryPath: m.libraryPath, StateDir: "state/" + clientID,
+	})
+	if err != nil {
+		return Endpoint{}, err // rollback: nothing recorded in active, ports stay free
+	}
+	m.active[clientID] = ep
+	return ep, nil
+}
+
+func (m *Manager) Logout(clientID string) {
+	if ep, ok := m.active[clientID]; ok {
+		_ = m.runtime.Stop(ep.ID)
+		delete(m.active, clientID)
+	}
+}
+
+func (m *Manager) freePorts() (int, int) {
+	usedTCP := map[int]bool{}
+	usedStream := map[int]bool{}
+	for _, ep := range m.active {
+		usedTCP[ep.TCPPort] = true
+		usedStream[ep.StreamPort] = true
+	}
+	for i := 0; ; i++ {
+		tcp, stream := 6601+i, 8001+i
+		if !usedTCP[tcp] && !usedStream[stream] {
+			return tcp, stream
+		}
+	}
+}
