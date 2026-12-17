@@ -195,3 +195,26 @@ func TestShutdownStopsAllWorkers(t *testing.T) {
 		t.Fatalf("expected no active workers, got %v", m.ActiveWorkers())
 	}
 }
+
+func TestLoginIssuesUsableToken(t *testing.T) {
+	m, _ := newTestManager()
+
+	ep, err := m.Login("jonas", "pass1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ep.Token) != 64 {
+		t.Fatalf("expected 64-char token, got %q", ep.Token)
+	}
+	if user, role, ok := m.Authenticate(ep.Token); !ok || user != "jonas" || role != "member" {
+		t.Fatalf("authenticate: user=%q role=%q ok=%v", user, role, ok)
+	}
+	if _, _, ok := m.Authenticate("bogus"); ok {
+		t.Fatal("bogus token accepted")
+	}
+
+	m.Logout("jonas")
+	if _, _, ok := m.Authenticate(ep.Token); ok {
+		t.Fatal("token still valid after logout")
+	}
+}

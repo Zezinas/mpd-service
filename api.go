@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 )
 
 type API struct{ manager *Manager }
@@ -32,6 +33,7 @@ type loginResponse struct {
 	TCPPort     int    `json:"tcpPort"`
 	StreamURL   string `json:"streamUrl"`
 	MPDPassword string `json:"mpdPassword"`
+	Token       string `json:"token"`
 	Status      string `json:"status"`
 }
 
@@ -71,14 +73,32 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		ClientID: req.ClientID, WorkerID: ep.ID,
 		TCPPort: ep.TCPPort, StreamURL: fmt.Sprintf("http://%s:%d/", host, ep.StreamPort),
 		MPDPassword: req.Password,
+		Token:       ep.Token,
 		Status:      "running",
 	})
 }
 
+func (a *API) authenticate(r *http.Request) (string, string, bool) {
+	token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !found || token == "" {
+		return "", "", false
+	}
+	return a.manager.Authenticate(token)
+}
+
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
+	username, role, ok := a.authenticate(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "missing or invalid token")
+		return
+	}
 	var req logoutRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if username != req.ClientID && role != "admin" {
+		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
 	a.manager.Logout(req.ClientID)
@@ -86,6 +106,11 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) workers(w http.ResponseWriter, r *http.Request) {
+	username, role, ok := a.authenticate(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "missing or invalid token")
+		return
+	}
 	type workerInfo struct {
 		ClientID   string `json:"clientId"`
 		WorkerID   string `json:"workerId"`
@@ -94,6 +119,9 @@ func (a *API) workers(w http.ResponseWriter, r *http.Request) {
 	}
 	infos := make([]workerInfo, 0)
 	for _, aw := range a.manager.ActiveWorkers() {
+		if role != "admin" && aw.ClientID != username {
+			continue
+		}
 		infos = append(infos, workerInfo{aw.ClientID, aw.Endpoint.ID, aw.Endpoint.TCPPort, aw.Endpoint.StreamPort})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"workers": infos})

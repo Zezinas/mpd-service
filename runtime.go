@@ -15,6 +15,7 @@ type Endpoint struct {
 	ID         string
 	TCPPort    int
 	StreamPort int
+	Token      string // session token, set by Manager.Login (not by runtime)
 }
 
 type WorkerRuntime interface {
